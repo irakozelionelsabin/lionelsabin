@@ -34,6 +34,7 @@ export const ProjectManager: React.FC = () => {
   const [featured, setFeatured] = useState(false);
   const [isProcessingImage, setIsProcessingImage] = useState(false);
   const [uploadProgress, setUploadProgress] = useState(0);
+  const [uploadError, setUploadError] = useState<string | null>(null);
 
   const resetForm = () => {
     setName('');
@@ -72,6 +73,7 @@ export const ProjectManager: React.FC = () => {
   const handleImageUpload = async (e: React.ChangeEvent<HTMLInputElement>) => {
     const file = e.target.files?.[0];
     if (file) {
+      setUploadError(null);
       try {
         setIsProcessingImage(true);
         setUploadProgress(5);
@@ -79,8 +81,10 @@ export const ProjectManager: React.FC = () => {
         setImage(uploaded.downloadURL);
       } catch (err) {
         console.error('Project image cloud upload error:', err);
+        setUploadError(err instanceof Error ? err.message : 'Project image upload failed.');
       } finally {
         setIsProcessingImage(false);
+        e.target.value = '';
       }
     }
   };
@@ -139,6 +143,12 @@ export const ProjectManager: React.FC = () => {
           <span>Add Project</span>
         </button>
       </div>
+
+      {uploadError && (
+        <div role="alert" className="p-3 rounded-xl bg-rose-500/15 border border-rose-500/40 text-rose-200 text-xs font-mono">
+          {uploadError}
+        </div>
+      )}
 
       {/* Projects List */}
       {projects.length === 0 ? (

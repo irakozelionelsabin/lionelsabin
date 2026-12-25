@@ -318,3 +318,104 @@
 ::-webkit-scrollbar-thumb:hover {
   background: rgba(236, 72, 153, 0.45);
 }
+
+/* ============================================================ */
+/* Digital Cyber Portal Preloader (Compositor-Only CSS + SVG)   */
+/* ============================================================ */
+.cyber-portal-grid {
+  background-image:
+    linear-gradient(to right, rgba(0, 217, 255, 0.08) 1px, transparent 1px),
+    linear-gradient(to bottom, rgba(22, 139, 255, 0.08) 1px, transparent 1px);
+  background-size: 44px 44px;
+  mask-image: radial-gradient(circle at 50% 45%, rgba(0, 0, 0, 0.9) 0%, rgba(0, 0, 0, 0.35) 52%, transparent 82%);
+  -webkit-mask-image: radial-gradient(circle at 50% 45%, rgba(0, 0, 0, 0.9) 0%, rgba(0, 0, 0, 0.35) 52%, transparent 82%);
+}
+
+@keyframes portalSpinCW {
+  from { transform: rotate(0deg); }
+  to { transform: rotate(360deg); }
+}
+
+@keyframes portalSpinCCW {
+  from { transform: rotate(360deg); }
+  to { transform: rotate(0deg); }
+}
+
+@keyframes portalEntrance {
+  from {
+    opacity: 0;
+    transform: translateY(10px) scale(0.96);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0) scale(1);
+  }
+}
+
+@keyframes portalAvatarReveal {
+  from {
+    opacity: 0;
+    transform: scale(0.86);
+  }
+  to {
+    opacity: 1;
+    transform: scale(1);
+  }
+}
+
+@keyframes portalGlowPulse {
+  0%, 100% {
+    opacity: 0.7;
+    transform: translate(-50%, -50%) scale(0.95);
+  }
+  50% {
+    opacity: 1;
+    transform: translate(-50%, -50%) scale(1.06);
+  }
+}
+
+.portal-entrance {
+  animation: portalEntrance 0.55s cubic-bezier(0.16, 1, 0.3, 1) both;
+}
+
+.portal-avatar-reveal {
+  animation: portalAvatarReveal 0.65s cubic-bezier(0.16, 1, 0.3, 1) both;
+}
+
+.portal-spin-cw {
+  animation: portalSpinCW 14s linear infinite;
+  will-change: transform;
+}
+
+.portal-spin-ccw {
+  animation: portalSpinCCW 10s linear infinite;
+  will-change: transform;
+}
+
+.portal-orbit-slow {
+  animation: portalSpinCW 11s linear infinite;
+  will-change: transform;
+}
+
+.portal-orbit-reverse {
+  animation: portalSpinCCW 8.5s linear infinite;
+  will-change: transform;
+}
+
+.cyber-portal-glow-pulse {
+  animation: portalGlowPulse 3.6s ease-in-out infinite;
+  will-change: transform, opacity;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .portal-entrance,
+  .portal-avatar-reveal,
+  .portal-spin-cw,
+  .portal-spin-ccw,
+  .portal-orbit-slow,
+  .portal-orbit-reverse,
+  .cyber-portal-glow-pulse {
+    animation: none !important;
+  }
+}
+

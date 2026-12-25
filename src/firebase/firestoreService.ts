@@ -6,8 +6,9 @@ import {
   deleteDoc,
   updateDoc,
   collection,
-  writeBatch
-} from 'firebase/firestore';
+  query,
+  limit
+} from 'firebase/firestore/lite';
 import { db } from './config';
 import { handleFirestoreError, OperationType } from './errorHandler';
 import {
@@ -43,16 +44,21 @@ export interface FullPortfolioData {
   introVideo?: string;
 }
 
+export interface FirestoreLoadResult {
+  status: 'loaded' | 'empty' | 'unavailable';
+  data: FullPortfolioData | null;
+}
+
 /**
  * Fetch all modular data from Firestore with timeout protection
  */
-export async function loadAllFromFirestore(): Promise<FullPortfolioData | null> {
-  const fetchPromise = async (): Promise<FullPortfolioData | null> => {
+export async function loadAllFromFirestore(): Promise<FirestoreLoadResult> {
+  const fetchPromise = async (): Promise<FirestoreLoadResult> => {
     try {
       const result: FullPortfolioData = {};
 
       // 1. Load singleton docs under /portfolio/*
-      const [profileSnap, settingsSnap, tabsSnap, servicesSnap, eduSnap, skillsSnap] = await Promise.allSettled([
+      const singletonResults = await Promise.allSettled([
         getDoc(doc(db, 'portfolio', 'profile')),
         getDoc(doc(db, 'portfolio', 'settings')),
         getDoc(doc(db, 'portfolio', 'tabs')),
@@ -60,8 +66,10 @@ export async function loadAllFromFirestore(): Promise<FullPortfolioData | null> 
         getDoc(doc(db, 'portfolio', 'education')),
         getDoc(doc(db, 'portfolio', 'skills'))
       ]);
+      const [profileSnap, settingsSnap, tabsSnap, servicesSnap, eduSnap, skillsSnap] = singletonResults;
 
       let hasAnyCloudData = false;
+      const anySingletonFulfilled = singletonResults.some(r => r.status === 'fulfilled');
 
       if (profileSnap.status === 'fulfilled' && profileSnap.value.exists()) {
         result.profile = profileSnap.value.data() as ProfileData;
@@ -90,15 +98,17 @@ export async function loadAllFromFirestore(): Promise<FullPortfolioData | null> 
         hasAnyCloudData = true;
       }
 
-      // 2. Load collections
-      const [projSnap, certSnap, galSnap, schSnap, testSnap, msgSnap] = await Promise.allSettled([
-        getDocs(collection(db, 'projects')),
-        getDocs(collection(db, 'certificates')),
-        getDocs(collection(db, 'gallery')),
-        getDocs(collection(db, 'schoolPhotos')),
-        getDocs(collection(db, 'testimonials')),
-        getDocs(collection(db, 'messages'))
+      // 2. Load collections with safe bounds (keeps reads predictable and fast)
+      const collectionResults = await Promise.allSettled([
+        getDocs(query(collection(db, 'projects'), limit(200))),
+        getDocs(query(collection(db, 'certificates'), limit(200))),
+        getDocs(query(collection(db, 'gallery'), limit(200))),
+        getDocs(query(collection(db, 'schoolPhotos'), limit(200))),
+        getDocs(query(collection(db, 'testimonials'), limit(200))),
+        getDocs(query(collection(db, 'messages'), limit(200)))
       ]);
+      const [projSnap, certSnap, galSnap, schSnap, testSnap, msgSnap] = collectionResults;
+      const anyCollectionFulfilled = collectionResults.some(r => r.status === 'fulfilled');
 
       if (projSnap.status === 'fulfilled' && !projSnap.value.empty) {
         result.projects = projSnap.value.docs.map(d => ({ id: d.id, ...d.data() } as Project));
@@ -125,26 +135,25 @@ export async function loadAllFromFirestore(): Promise<FullPortfolioData | null> 
         hasAnyCloudData = true;
       }
 
-      // 3. Load intro video from Firestore cloud if available
-      try {
-        const cloudVideo = await loadIntroVideoFromCloud();
-        if (cloudVideo) {
-          result.introVideo = cloudVideo;
-          hasAnyCloudData = true;
-        }
-      } catch (err) {
-        console.warn('Video cloud load note:', err);
+      // Intro video chunks are loaded separately in background so large video payloads
+      // never block or time out core portfolio data and images.
+      if (hasAnyCloudData) {
+        return { status: 'loaded', data: result };
       }
 
-      return hasAnyCloudData ? result : null;
+      if (anySingletonFulfilled || anyCollectionFulfilled) {
+        return { status: 'empty', data: null };
+      }
+
+      return { status: 'unavailable', data: null };
     } catch (error) {
       console.warn('Could not read modular collections from Firestore:', error);
-      return null;
+      return { status: 'unavailable', data: null };
     }
   };
 
-  const timeoutPromise = new Promise<null>((resolve) => {
-    setTimeout(() => resolve(null), 8000);
+  const timeoutPromise = new Promise<FirestoreLoadResult>((resolve) => {
+    setTimeout(() => resolve({ status: 'unavailable', data: null }), 10000);
   });
 
   return Promise.race([fetchPromise(), timeoutPromise]);
@@ -426,6 +435,20 @@ export async function saveIntroVideoToCloud(videoDataUrlOrUrl: string): Promise<
   try {
     if (!videoDataUrlOrUrl) return;
 
+    // Remember previous chunk count so we only delete orphaned chunks AFTER saving succeeds
+    let previousTotalChunks = 0;
+    try {
+      const prevSnap = await getDoc(doc(db, 'portfolio', 'videoInfo'));
+      if (prevSnap.exists()) {
+        const prev = prevSnap.data();
+        if (prev.type === 'chunks' && typeof prev.totalChunks === 'number') {
+          previousTotalChunks = prev.totalChunks;
+        }
+      }
+    } catch {
+      // Non-fatal: continue saving new video
+    }
+
     // 1. Direct Web/CDN URL (e.g. https://...)
     if (videoDataUrlOrUrl.startsWith('http://') || videoDataUrlOrUrl.startsWith('https://')) {
       await setDoc(doc(db, 'portfolio', 'videoInfo'), {
@@ -434,14 +457,20 @@ export async function saveIntroVideoToCloud(videoDataUrlOrUrl: string): Promise<
         enabled: true,
         updatedAt: new Date().toISOString()
       });
+      for (let i = 0; i < previousTotalChunks; i++) {
+        try {
+          await deleteDoc(doc(db, 'introVideoChunks', `chunk_${i}`));
+        } catch {
+          // ignore cleanup failure
+        }
+      }
       return;
     }
 
     // 2. Base64 / Data URL: Chunk into Firestore subdocuments
     const totalLength = videoDataUrlOrUrl.length;
     const numChunks = Math.ceil(totalLength / CHUNK_SIZE);
-    
-    // First, save chunks in batches
+
     for (let i = 0; i < numChunks; i++) {
       const start = i * CHUNK_SIZE;
       const end = Math.min(start + CHUNK_SIZE, totalLength);
@@ -455,7 +484,7 @@ export async function saveIntroVideoToCloud(videoDataUrlOrUrl: string): Promise<
       });
     }
 
-    // Save video metadata index
+    // Save video metadata index only after all chunks succeed
     await setDoc(doc(db, 'portfolio', 'videoInfo'), {
       type: 'chunks',
       totalChunks: numChunks,
@@ -463,6 +492,17 @@ export async function saveIntroVideoToCloud(videoDataUrlOrUrl: string): Promise<
       enabled: true,
       updatedAt: new Date().toISOString()
     });
+
+    // Clean up any stale leftover chunks if the new video is shorter
+    if (previousTotalChunks > numChunks) {
+      for (let i = numChunks; i < previousTotalChunks; i++) {
+        try {
+          await deleteDoc(doc(db, 'introVideoChunks', `chunk_${i}`));
+        } catch {
+          // ignore cleanup failure
+        }
+      }
+    }
   } catch (err) {
     console.error('Error saving intro video to cloud:', err);
     throw err;

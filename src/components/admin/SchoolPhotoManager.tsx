@@ -29,6 +29,7 @@ export const SchoolPhotoManager: React.FC = () => {
   const [isProcessingImage, setIsProcessingImage] = useState(false);
   const [uploadProgress, setUploadProgress] = useState(0);
   const [saveSuccessMsg, setSaveSuccessMsg] = useState('');
+  const [uploadError, setUploadError] = useState<string | null>(null);
 
   const resetForm = () => {
     setSchool('Giheke TSS');
@@ -62,6 +63,7 @@ export const SchoolPhotoManager: React.FC = () => {
     const file = e.target.files?.[0];
     if (!file) return;
 
+    setUploadError(null);
     try {
       setIsProcessingImage(true);
       setUploadProgress(5);
@@ -69,8 +71,10 @@ export const SchoolPhotoManager: React.FC = () => {
       setImageUrl(uploaded.downloadURL);
     } catch (err) {
       console.error('School photo upload error:', err);
+      setUploadError(err instanceof Error ? err.message : 'School photo upload failed.');
     } finally {
       setIsProcessingImage(false);
+      e.target.value = '';
     }
   };
 
@@ -119,6 +123,12 @@ export const SchoolPhotoManager: React.FC = () => {
           <span>Upload School Photo</span>
         </button>
       </div>
+
+      {uploadError && (
+        <div role="alert" className="p-3 rounded-xl bg-rose-500/15 border border-rose-500/40 text-rose-200 text-xs font-mono">
+          {uploadError}
+        </div>
+      )}
 
       {schoolPhotos.length === 0 ? (
         <div className="py-16 text-center rounded-2xl bg-[#0b1328]/70 border border-white/10 p-8">

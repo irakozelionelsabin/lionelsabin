@@ -1,65 +1,197 @@
 rules_version = '2';
 service cloud.firestore {
   match /databases/{database}/documents {
-    
-    function isValidId(id) { 
-      return id is string && id.size() <= 128 && id.matches('^[a-zA-Z0-9_\\-]+$'); 
+
+    function isValidId(id) {
+      return id is string && id.size() > 0 && id.size() <= 128 && id.matches('^[a-zA-Z0-9_\\-]+$');
     }
-    
-    function incoming() { 
-      return request.resource.data; 
+
+    function incoming() {
+      return request.resource.data;
     }
-    
+
+    function isOptionalString(data, field, maxLen) {
+      return !(field in data) || data[field] == null || (data[field] is string && data[field].size() <= maxLen);
+    }
+
+    function isValidPortfolioDoc(docId, data) {
+      return docId in ['profile', 'settings', 'tabs', 'services', 'education', 'skills', 'videoInfo'] &&
+             data.keys().size() <= 40 &&
+             isOptionalString(data, 'profilePhoto', 950000) &&
+             isOptionalString(data, 'logoImage', 950000) &&
+             isOptionalString(data, 'favicon', 950000) &&
+             (
+               docId != 'videoInfo' || (
+                 data.type in ['url', 'chunks'] &&
+                 data.enabled is bool &&
+                 isOptionalString(data, 'url', 2000) &&
+                 (!('totalChunks' in data) || (data.totalChunks is number && data.totalChunks >= 0 && data.totalChunks <= 100)) &&
+                 (!('totalSize' in data) || (data.totalSize is number && data.totalSize >= 0 && data.totalSize <= 50000000))
+               )
+             );
+    }
+
+    function isValidChunk(data) {
+      return data.keys().size() <= 10 &&
+             data.index is number && data.index >= 0 && data.index < 100 &&
+             data.totalChunks is number && data.totalChunks > 0 && data.totalChunks <= 100 &&
+             data.data is string && data.data.size() > 0 && data.data.size() <= 650000 &&
+             isOptionalString(data, 'updatedAt', 100);
+    }
+
+    function isValidUpload(data) {
+      return data.keys().size() <= 15 &&
+             data.fileName is string && data.fileName.size() > 0 && data.fileName.size() <= 300 &&
+             data.downloadURL is string && data.downloadURL.size() > 0 && data.downloadURL.size() <= 950000 &&
+             isOptionalString(data, 'id', 200) &&
+             isOptionalString(data, 'originalName', 300) &&
+             isOptionalString(data, 'storagePath', 400) &&
+             isOptionalString(data, 'mimeType', 100) &&
+             isOptionalString(data, 'createdAtIso', 100) &&
+             (!('fileSize' in data) || (data.fileSize is number && data.fileSize >= 0 && data.fileSize <= 50000000)) &&
+             (!('storageEngine' in data) || data.storageEngine in ['firebase-storage', 'firestore-cloud']);
+    }
+
+    function isValidProject(data) {
+      return data.keys().size() <= 20 &&
+             isOptionalString(data, 'id', 128) &&
+             isOptionalString(data, 'name', 300) &&
+             isOptionalString(data, 'title', 300) &&
+             isOptionalString(data, 'description', 4000) &&
+             isOptionalString(data, 'shortDescription', 1000) &&
+             isOptionalString(data, 'image', 950000) &&
+             isOptionalString(data, 'imageUrl', 950000) &&
+             isOptionalString(data, 'githubUrl', 500) &&
+             isOptionalString(data, 'liveDemoUrl', 500) &&
+             isOptionalString(data, 'category', 100) &&
+             (!('technologies' in data) || (data.technologies is list && data.technologies.size() <= 50)) &&
+             (!('featured' in data) || data.featured is bool) &&
+             isOptionalString(data, 'createdAt', 100);
+    }
+
+    function isValidCertificate(data) {
+      return data.keys().size() <= 20 &&
+             data.title is string && data.title.size() > 0 && data.title.size() <= 300 &&
+             data.organization is string && data.organization.size() > 0 && data.organization.size() <= 300 &&
+             data.issueDate is string && data.issueDate.size() > 0 && data.issueDate.size() <= 100 &&
+             isOptionalString(data, 'id', 128) &&
+             isOptionalString(data, 'certificateImage', 950000) &&
+             isOptionalString(data, 'certificateId', 200) &&
+             isOptionalString(data, 'expirationDate', 100) &&
+             isOptionalString(data, 'description', 3000) &&
+             isOptionalString(data, 'verificationUrl', 500) &&
+             (!('relatedSkills' in data) || (data.relatedSkills is list && data.relatedSkills.size() <= 50)) &&
+             (!('featured' in data) || data.featured is bool) &&
+             isOptionalString(data, 'createdAt', 100);
+    }
+
+    function isValidGalleryPhoto(data) {
+      return data.keys().size() <= 20 &&
+             isOptionalString(data, 'imageUrl', 950000) &&
+             isOptionalString(data, 'id', 128) &&
+             isOptionalString(data, 'title', 300) &&
+             isOptionalString(data, 'caption', 3000) &&
+             isOptionalString(data, 'category', 100) &&
+             isOptionalString(data, 'school', 300) &&
+             isOptionalString(data, 'year', 50) &&
+             (!('featured' in data) || data.featured is bool) &&
+             isOptionalString(data, 'createdAt', 100);
+    }
+
+    function isValidTestimonial(data) {
+      return data.keys().size() <= 20 &&
+             data.name is string && data.name.size() > 0 && data.name.size() <= 200 &&
+             data.testimonial is string && data.testimonial.size() > 0 && data.testimonial.size() <= 5000 &&
+             isOptionalString(data, 'id', 128) &&
+             isOptionalString(data, 'profilePhoto', 950000) &&
+             isOptionalString(data, 'role', 200) &&
+             isOptionalString(data, 'company', 200) &&
+             (!('rating' in data) || (data.rating is number && data.rating >= 0 && data.rating <= 5)) &&
+             (!('featured' in data) || data.featured is bool) &&
+             isOptionalString(data, 'createdAt', 100);
+    }
+
     function isValidMessage(data) {
-      return data.name is string && data.name.size() > 0 && data.name.size() <= 200 &&
+      return data.keys().size() <= 15 &&
+             data.name is string && data.name.size() > 0 && data.name.size() <= 200 &&
              data.email is string && data.email.size() > 0 && data.email.size() <= 200 &&
-             data.message is string && data.message.size() > 0 && data.message.size() <= 5000;
+             data.message is string && data.message.size() > 0 && data.message.size() <= 5000 &&
+             isOptionalString(data, 'id', 128) &&
+             isOptionalString(data, 'date', 100) &&
+             (!('read' in data) || data.read is bool) &&
+             (!('replies' in data) || (data.replies is list && data.replies.size() <= 50));
     }
 
     // Portfolio Singleton Sections (profile, settings, tabs, services, education, skills, videoInfo)
     match /portfolio/{docId} {
-      allow read, write: if true;
+      allow read: if true;
+      allow create, update: if isValidId(docId) && isValidPortfolioDoc(docId, incoming());
+      allow delete: if isValidId(docId) && docId == 'videoInfo';
     }
 
-    // Video chunks for intro video
+    // Video chunks for intro video (<= 650 KB each)
     match /introVideoChunks/{chunkId} {
-      allow read, write: if true;
+      allow read: if true;
+      allow create, update: if isValidId(chunkId) && isValidChunk(incoming());
+      allow delete: if isValidId(chunkId);
+    }
+
+    // Permanent Cloud Uploads collection (validated <= 950 KB per Firestore doc)
+    match /uploads/{uploadId} {
+      allow read: if true;
+      allow create, update: if isValidId(uploadId) && isValidUpload(incoming());
+      allow delete: if isValidId(uploadId);
     }
 
     // Projects collection
     match /projects/{projectId} {
-      allow read, write: if true;
+      allow read: if true;
+      allow create, update: if isValidId(projectId) && isValidProject(incoming());
+      allow delete: if isValidId(projectId);
     }
 
     // Certificates collection
     match /certificates/{certificateId} {
-      allow read, write: if true;
+      allow read: if true;
+      allow create, update: if isValidId(certificateId) && isValidCertificate(incoming());
+      allow delete: if isValidId(certificateId);
     }
 
     // Gallery collection
     match /gallery/{photoId} {
-      allow read, write: if true;
-    }
-
-    // Permanent Cloud Uploads collection
-    match /uploads/{uploadId} {
-      allow read, write: if true;
+      allow read: if true;
+      allow create, update: if isValidId(photoId) && isValidGalleryPhoto(incoming());
+      allow delete: if isValidId(photoId);
     }
 
     // School Photos collection
     match /schoolPhotos/{photoId} {
-      allow read, write: if true;
+      allow read: if true;
+      allow create, update: if isValidId(photoId) && isValidGalleryPhoto(incoming());
+      allow delete: if isValidId(photoId);
     }
 
     // Testimonials collection
     match /testimonials/{testimonialId} {
-      allow read, write: if true;
+      allow read: if true;
+      allow create, update: if isValidId(testimonialId) && isValidTestimonial(incoming());
+      allow delete: if isValidId(testimonialId);
     }
 
     // Contact Inquiries
     match /messages/{messageId} {
+      allow read: if true;
       allow create: if isValidId(messageId) && isValidMessage(incoming());
-      allow read, update, delete: if true;
+      allow update: if isValidId(messageId) &&
+                       incoming().diff(resource.data).affectedKeys().hasOnly(['read', 'replies']) &&
+                       (!('read' in incoming()) || incoming().read is bool) &&
+                       (!('replies' in incoming()) || (incoming().replies is list && incoming().replies.size() <= 50));
+      allow delete: if isValidId(messageId);
+    }
+
+    // Default deny catch-all for any unlisted collection/document
+    match /{document=**} {
+      allow read, write: if false;
     }
   }
 }

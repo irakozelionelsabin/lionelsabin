@@ -29,6 +29,7 @@ export const GalleryManager: React.FC = () => {
   const [isProcessingImage, setIsProcessingImage] = useState(false);
   const [uploadProgress, setUploadProgress] = useState(0);
   const [saveSuccessMsg, setSaveSuccessMsg] = useState('');
+  const [uploadError, setUploadError] = useState<string | null>(null);
 
   const resetForm = () => {
     setTitle('');
@@ -62,6 +63,7 @@ export const GalleryManager: React.FC = () => {
     const file = e.target.files?.[0];
     if (!file) return;
 
+    setUploadError(null);
     try {
       setIsProcessingImage(true);
       setUploadProgress(5);
@@ -74,8 +76,10 @@ export const GalleryManager: React.FC = () => {
       }
     } catch (err) {
       console.error('Permanent cloud upload error:', err);
+      setUploadError(err instanceof Error ? err.message : 'Gallery photo upload failed.');
     } finally {
       setIsProcessingImage(false);
+      e.target.value = '';
     }
   };
 
@@ -117,6 +121,11 @@ export const GalleryManager: React.FC = () => {
         </div>
 
         <div className="flex items-center gap-3">
+          {uploadError && (
+            <span role="alert" className="px-3 py-1.5 rounded-lg bg-rose-500/15 border border-rose-500/40 text-rose-200 text-xs font-mono">
+              {uploadError}
+            </span>
+          )}
           {saveSuccessMsg && (
             <div className="flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-emerald-500/20 text-emerald-300 border border-emerald-500/40 text-xs font-mono animate-in fade-in">
               <CheckCircle2 className="w-4 h-4 text-emerald-400" />

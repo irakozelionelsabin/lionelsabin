@@ -24,6 +24,7 @@ export const ProfileManager: React.FC = () => {
   const [photoProgress, setPhotoProgress] = useState(0);
   const [isProcessingLogo, setIsProcessingLogo] = useState(false);
   const [logoProgress, setLogoProgress] = useState(0);
+  const [uploadError, setUploadError] = useState<string | null>(null);
 
   const handleChange = (e: React.ChangeEvent<HTMLInputElement | HTMLTextAreaElement>) => {
     const { name, value } = e.target;
@@ -33,6 +34,7 @@ export const ProfileManager: React.FC = () => {
   const handleImageUpload = async (e: React.ChangeEvent<HTMLInputElement>) => {
     const file = e.target.files?.[0];
     if (file) {
+      setUploadError(null);
       try {
         setIsProcessingPhoto(true);
         setPhotoProgress(5);
@@ -43,8 +45,10 @@ export const ProfileManager: React.FC = () => {
         setTimeout(() => setSaved(false), 3000);
       } catch (err) {
         console.error('Profile photo cloud upload error:', err);
+        setUploadError(err instanceof Error ? err.message : 'Profile photo upload failed.');
       } finally {
         setIsProcessingPhoto(false);
+        e.target.value = '';
       }
     }
   };
@@ -52,6 +56,7 @@ export const ProfileManager: React.FC = () => {
   const handleLogoUpload = async (e: React.ChangeEvent<HTMLInputElement>) => {
     const file = e.target.files?.[0];
     if (file) {
+      setUploadError(null);
       try {
         setIsProcessingLogo(true);
         setLogoProgress(5);
@@ -62,8 +67,10 @@ export const ProfileManager: React.FC = () => {
         setTimeout(() => setSaved(false), 3000);
       } catch (err) {
         console.error('Logo cloud upload error:', err);
+        setUploadError(err instanceof Error ? err.message : 'Logo upload failed.');
       } finally {
         setIsProcessingLogo(false);
+        e.target.value = '';
       }
     }
   };
@@ -103,6 +110,12 @@ export const ProfileManager: React.FC = () => {
         )}
       </div>
 
+      {uploadError && (
+        <div role="alert" className="p-3 rounded-xl bg-rose-500/15 border border-rose-500/40 text-rose-200 text-xs font-mono">
+          {uploadError}
+        </div>
+      )}
+
       <form onSubmit={handleSave} className="space-y-4 sm:space-y-6">
         
         {/* Visual Brand Assets (Logo & Profile Photo) */}
@@ -134,10 +147,21 @@ export const ProfileManager: React.FC = () => {
                 />
                 <label
                   htmlFor="logo-image-upload"
-                  className="px-3.5 py-2 sm:py-2.5 rounded-xl bg-gradient-to-r from-cyan-500/20 to-blue-500/20 hover:from-cyan-500/30 hover:to-blue-500/30 text-xs font-bold text-cyan-300 border border-cyan-500/40 cursor-pointer flex items-center gap-2 transition-all shadow-[0_0_12px_rgba(0,229,255,0.2)]"
+                  className={`px-3.5 py-2 sm:py-2.5 rounded-xl bg-gradient-to-r from-cyan-500/20 to-blue-500/20 hover:from-cyan-500/30 hover:to-blue-500/30 text-xs font-bold text-cyan-300 border border-cyan-500/40 cursor-pointer flex items-center gap-2 transition-all shadow-[0_0_12px_rgba(0,229,255,0.2)] ${
+                    isProcessingLogo ? 'opacity-60 pointer-events-none' : ''
+                  }`}
                 >
-                  <Upload className="w-3.5 h-3.5 sm:w-4 sm:h-4" />
-                  <span>{formData.logoImage ? 'Change Logo Image' : 'Upload Custom Logo'}</span>
+                  {isProcessingLogo ? (
+                    <>
+                      <Loader2 className="w-3.5 h-3.5 sm:w-4 sm:h-4 animate-spin" />
+                      <span>Uploading ({logoProgress}%)...</span>
+                    </>
+                  ) : (
+                    <>
+                      <Upload className="w-3.5 h-3.5 sm:w-4 sm:h-4" />
+                      <span>{formData.logoImage ? 'Change Logo Image' : 'Upload Custom Logo'}</span>
+                    </>
+                  )}
                 </label>
                 {formData.logoImage && (
                   <button

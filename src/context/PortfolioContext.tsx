@@ -54,6 +54,7 @@ import {
   deleteMessageFromCloud,
   seedModularDataToFirestore,
   saveIntroVideoToCloud,
+  loadIntroVideoFromCloud,
   deleteIntroVideoFromCloud
 } from '../firebase/firestoreService';
 
@@ -225,6 +226,11 @@ export const PortfolioProvider: React.FC<{ children: React.ReactNode }> = ({ chi
     setIsFirebaseConnected(true);
   };
 
+  const recordCloudError = (err: unknown) => {
+    console.warn('Cloud sync error:', err);
+    setIsFirebaseConnected(false);
+  };
+
   // Load from Firestore on mount
   useEffect(() => {
     const initFirestore = async () => {
@@ -243,9 +249,10 @@ export const PortfolioProvider: React.FC<{ children: React.ReactNode }> = ({ chi
           console.warn('Local media storage check notice:', e);
         }
 
-        // Step 2: Full cloud database hydration across all collections
-        const cloudData = await loadAllFromFirestore();
-        if (cloudData) {
+        // Step 2: Full cloud database hydration across all core collections
+        const loadResult = await loadAllFromFirestore();
+        if (loadResult.status === 'loaded' && loadResult.data) {
+          const cloudData = loadResult.data;
           if (cloudData.profile) {
             setProfile(prev => ({
               ...prev,
@@ -256,51 +263,42 @@ export const PortfolioProvider: React.FC<{ children: React.ReactNode }> = ({ chi
           if (cloudData.services && cloudData.services.length > 0) setServices(cloudData.services);
           if (cloudData.education && cloudData.education.length > 0) setEducation(cloudData.education);
           if (cloudData.skills && cloudData.skills.length > 0) setSkills(cloudData.skills);
-          if (cloudData.projects && cloudData.projects.length > 0) {
-            setProjects(cloudData.projects);
-          } else {
-            setProjects(initialProjects);
-          }
-          if (cloudData.certificates && cloudData.certificates.length > 0) {
-            setCertificates(cloudData.certificates);
-          } else {
-            setCertificates(initialCertificates);
-          }
-          if (cloudData.gallery && cloudData.gallery.length > 0) {
-            setGallery(cloudData.gallery);
-          } else {
-            setGallery(initialGallery);
-          }
-          if (cloudData.schoolPhotos && cloudData.schoolPhotos.length > 0) {
-            setSchoolPhotos(cloudData.schoolPhotos);
-          } else {
-            setSchoolPhotos(initialSchoolPhotos);
-          }
+          if (cloudData.projects && cloudData.projects.length > 0) setProjects(cloudData.projects);
+          if (cloudData.certificates && cloudData.certificates.length > 0) setCertificates(cloudData.certificates);
+          if (cloudData.gallery && cloudData.gallery.length > 0) setGallery(cloudData.gallery);
+          if (cloudData.schoolPhotos && cloudData.schoolPhotos.length > 0) setSchoolPhotos(cloudData.schoolPhotos);
           if (cloudData.testimonials && cloudData.testimonials.length > 0) setTestimonials(cloudData.testimonials);
           if (cloudData.messages) setMessages(cloudData.messages);
           if (cloudData.settings) {
             setSettings(prev => ({
               ...cloudData.settings,
+              introVideo: prev.introVideo,
               adminPassword: cloudData.settings.adminPassword || prev.adminPassword || 'Lionel191@'
             }));
           }
           if (cloudData.headerTabs && cloudData.headerTabs.length > 0) setHeaderTabs(cloudData.headerTabs);
           if (cloudData.heroTabs && cloudData.heroTabs.length > 0) setHeroTabs(cloudData.heroTabs);
 
-          // If cloud has an intro video, update state and cache locally for multi-device support
-          if (cloudData.introVideo) {
-            setSettings(prev => ({
-              ...prev,
-              introVideo: cloudData.introVideo,
-              introVideoEnabled: true
-            }));
-            await saveMediaItem('ils_starting_intro_video', cloudData.introVideo);
-          }
-
           setIsFirebaseConnected(true);
           setLastCloudSync(new Date().toLocaleTimeString());
-        } else {
-          // Initialize Firestore with default modular items
+
+          // Step 3: Load intro video chunks in the background so large videos never block portfolio content
+          void loadIntroVideoFromCloud()
+            .then(async (cloudVideo) => {
+              if (cloudVideo) {
+                setSettings(prev => ({
+                  ...prev,
+                  introVideo: cloudVideo,
+                  introVideoEnabled: prev.introVideoEnabled ?? true
+                }));
+                await saveMediaItem('ils_starting_intro_video', cloudVideo);
+              }
+            })
+            .catch((videoErr) => {
+              console.warn('Background intro video load note:', videoErr);
+            });
+        } else if (loadResult.status === 'empty') {
+          // Initialize Firestore with default modular items only when DB is verified empty
           await seedModularDataToFirestore({
             profile: initialProfile,
             services: initialServices,
@@ -318,9 +316,13 @@ export const PortfolioProvider: React.FC<{ children: React.ReactNode }> = ({ chi
           });
           setIsFirebaseConnected(true);
           setLastCloudSync(new Date().toLocaleTimeString());
+        } else {
+          // Firestore unreachable or timed out: stay on local cache without overwriting cloud data
+          setIsFirebaseConnected(false);
         }
       } catch (err) {
         console.warn('Initial Firestore read notice:', err);
+        setIsFirebaseConnected(false);
       } finally {
         initialFirestoreHydrated.current = true;
         setIsInitialHydrated(true);
@@ -332,6 +334,9 @@ export const PortfolioProvider: React.FC<{ children: React.ReactNode }> = ({ chi
 
   // Safe Sync to local storage mirrors
   useEffect(() => { safeSave(STORAGE_KEYS.PROFILE, profile); }, [profile]);
+  useEffect(() => { safeSave(STORAGE_KEYS.SERVICES, services); }, [services]);
+  useEffect(() => { safeSave(STORAGE_KEYS.EDUCATION, education); }, [education]);
+  useEffect(() => { safeSave(STORAGE_KEYS.SKILLS, skills); }, [skills]);
   useEffect(() => { safeSave(STORAGE_KEYS.PROJECTS, projects); }, [projects]);
   useEffect(() => { safeSave(STORAGE_KEYS.CERTIFICATES, certificates); }, [certificates]);
   useEffect(() => { safeSave(STORAGE_KEYS.GALLERY, gallery); }, [gallery]);
@@ -379,7 +384,7 @@ export const PortfolioProvider: React.FC<{ children: React.ReactNode }> = ({ chi
     setIsSavingToCloud(true);
     saveProfileToCloud(updated)
       .then(() => recordCloudSync())
-      .catch(e => console.warn('Cloud sync error:', e))
+      .catch(recordCloudError)
       .finally(() => setIsSavingToCloud(false));
   };
 
@@ -389,7 +394,7 @@ export const PortfolioProvider: React.FC<{ children: React.ReactNode }> = ({ chi
     setIsSavingToCloud(true);
     saveSettingsToCloud(updated)
       .then(() => recordCloudSync())
-      .catch(e => console.warn('Cloud sync error:', e))
+      .catch(recordCloudError)
       .finally(() => setIsSavingToCloud(false));
   };
 
@@ -409,7 +414,7 @@ export const PortfolioProvider: React.FC<{ children: React.ReactNode }> = ({ chi
         await saveIntroVideoToCloud(videoUrl);
         recordCloudSync();
       } catch (err) {
-        console.warn('Cloud video sync note:', err);
+        recordCloudError(err);
       } finally {
         setIsSavingToCloud(false);
       }
@@ -426,7 +431,7 @@ export const PortfolioProvider: React.FC<{ children: React.ReactNode }> = ({ chi
         await deleteIntroVideoFromCloud();
         recordCloudSync();
       } catch (err) {
-        console.warn('Cloud video removal note:', err);
+        recordCloudError(err);
       } finally {
         setIsSavingToCloud(false);
       }
@@ -439,7 +444,7 @@ export const PortfolioProvider: React.FC<{ children: React.ReactNode }> = ({ chi
     setIsSavingToCloud(true);
     saveTabsToCloud(updated, heroTabs)
       .then(() => recordCloudSync())
-      .catch(e => console.warn('Cloud sync error:', e))
+      .catch(recordCloudError)
       .finally(() => setIsSavingToCloud(false));
   };
 
@@ -448,7 +453,7 @@ export const PortfolioProvider: React.FC<{ children: React.ReactNode }> = ({ chi
     setIsSavingToCloud(true);
     saveTabsToCloud(initialHeaderTabs, heroTabs)
       .then(() => recordCloudSync())
-      .catch(e => console.warn('Cloud sync error:', e))
+      .catch(recordCloudError)
       .finally(() => setIsSavingToCloud(false));
   };
 
@@ -458,7 +463,7 @@ export const PortfolioProvider: React.FC<{ children: React.ReactNode }> = ({ chi
     setIsSavingToCloud(true);
     saveTabsToCloud(headerTabs, updated)
       .then(() => recordCloudSync())
-      .catch(e => console.warn('Cloud sync error:', e))
+      .catch(recordCloudError)
       .finally(() => setIsSavingToCloud(false));
   };
 
@@ -467,7 +472,7 @@ export const PortfolioProvider: React.FC<{ children: React.ReactNode }> = ({ chi
     setIsSavingToCloud(true);
     saveTabsToCloud(headerTabs, initialHeroFeatureTabs)
       .then(() => recordCloudSync())
-      .catch(e => console.warn('Cloud sync error:', e))
+      .catch(recordCloudError)
       .finally(() => setIsSavingToCloud(false));
   };
 
@@ -483,7 +488,7 @@ export const PortfolioProvider: React.FC<{ children: React.ReactNode }> = ({ chi
     setIsSavingToCloud(true);
     saveProjectToCloud(newProject)
       .then(() => recordCloudSync())
-      .catch(e => console.warn('Cloud sync error:', e))
+      .catch(recordCloudError)
       .finally(() => setIsSavingToCloud(false));
   };
 
@@ -496,7 +501,7 @@ export const PortfolioProvider: React.FC<{ children: React.ReactNode }> = ({ chi
     setIsSavingToCloud(true);
     saveProjectToCloud(updatedProj)
       .then(() => recordCloudSync())
-      .catch(e => console.warn('Cloud sync error:', e))
+      .catch(recordCloudError)
       .finally(() => setIsSavingToCloud(false));
   };
 
@@ -506,7 +511,7 @@ export const PortfolioProvider: React.FC<{ children: React.ReactNode }> = ({ chi
     setIsSavingToCloud(true);
     deleteProjectFromCloud(id)
       .then(() => recordCloudSync())
-      .catch(e => console.warn('Cloud sync error:', e))
+      .catch(recordCloudError)
       .finally(() => setIsSavingToCloud(false));
   };
 
@@ -522,7 +527,7 @@ export const PortfolioProvider: React.FC<{ children: React.ReactNode }> = ({ chi
     setIsSavingToCloud(true);
     saveCertificateToCloud(newCert)
       .then(() => recordCloudSync())
-      .catch(e => console.warn('Cloud sync error:', e))
+      .catch(recordCloudError)
       .finally(() => setIsSavingToCloud(false));
   };
 
@@ -535,7 +540,7 @@ export const PortfolioProvider: React.FC<{ children: React.ReactNode }> = ({ chi
     setIsSavingToCloud(true);
     saveCertificateToCloud(updatedCert)
       .then(() => recordCloudSync())
-      .catch(e => console.warn('Cloud sync error:', e))
+      .catch(recordCloudError)
       .finally(() => setIsSavingToCloud(false));
   };
 
@@ -545,7 +550,7 @@ export const PortfolioProvider: React.FC<{ children: React.ReactNode }> = ({ chi
     setIsSavingToCloud(true);
     deleteCertificateFromCloud(id)
       .then(() => recordCloudSync())
-      .catch(e => console.warn('Cloud sync error:', e))
+      .catch(recordCloudError)
       .finally(() => setIsSavingToCloud(false));
   };
 
@@ -561,7 +566,7 @@ export const PortfolioProvider: React.FC<{ children: React.ReactNode }> = ({ chi
     setIsSavingToCloud(true);
     saveGalleryPhotoToCloud(newPhoto)
       .then(() => recordCloudSync())
-      .catch(e => console.warn('Cloud sync error:', e))
+      .catch(recordCloudError)
       .finally(() => setIsSavingToCloud(false));
   };
 
@@ -574,7 +579,7 @@ export const PortfolioProvider: React.FC<{ children: React.ReactNode }> = ({ chi
     setIsSavingToCloud(true);
     saveGalleryPhotoToCloud(updatedPhoto)
       .then(() => recordCloudSync())
-      .catch(e => console.warn('Cloud sync error:', e))
+      .catch(recordCloudError)
       .finally(() => setIsSavingToCloud(false));
   };
 
@@ -584,7 +589,7 @@ export const PortfolioProvider: React.FC<{ children: React.ReactNode }> = ({ chi
     setIsSavingToCloud(true);
     deleteGalleryPhotoFromCloud(id)
       .then(() => recordCloudSync())
-      .catch(e => console.warn('Cloud sync error:', e))
+      .catch(recordCloudError)
       .finally(() => setIsSavingToCloud(false));
   };
 
@@ -600,7 +605,7 @@ export const PortfolioProvider: React.FC<{ children: React.ReactNode }> = ({ chi
     setIsSavingToCloud(true);
     saveSchoolPhotoToCloud(newPhoto)
       .then(() => recordCloudSync())
-      .catch(e => console.warn('Cloud sync error:', e))
+      .catch(recordCloudError)
       .finally(() => setIsSavingToCloud(false));
   };
 
@@ -613,7 +618,7 @@ export const PortfolioProvider: React.FC<{ children: React.ReactNode }> = ({ chi
     setIsSavingToCloud(true);
     saveSchoolPhotoToCloud(updatedPhoto)
       .then(() => recordCloudSync())
-      .catch(e => console.warn('Cloud sync error:', e))
+      .catch(recordCloudError)
       .finally(() => setIsSavingToCloud(false));
   };
 
@@ -623,7 +628,7 @@ export const PortfolioProvider: React.FC<{ children: React.ReactNode }> = ({ chi
     setIsSavingToCloud(true);
     deleteSchoolPhotoFromCloud(id)
       .then(() => recordCloudSync())
-      .catch(e => console.warn('Cloud sync error:', e))
+      .catch(recordCloudError)
       .finally(() => setIsSavingToCloud(false));
   };
 
@@ -639,7 +644,7 @@ export const PortfolioProvider: React.FC<{ children: React.ReactNode }> = ({ chi
     setIsSavingToCloud(true);
     saveTestimonialToCloud(newTestimonial)
       .then(() => recordCloudSync())
-      .catch(e => console.warn('Cloud sync error:', e))
+      .catch(recordCloudError)
       .finally(() => setIsSavingToCloud(false));
   };
 
@@ -652,7 +657,7 @@ export const PortfolioProvider: React.FC<{ children: React.ReactNode }> = ({ chi
     setIsSavingToCloud(true);
     saveTestimonialToCloud(updatedTest)
       .then(() => recordCloudSync())
-      .catch(e => console.warn('Cloud sync error:', e))
+      .catch(recordCloudError)
       .finally(() => setIsSavingToCloud(false));
   };
 
@@ -662,7 +667,7 @@ export const PortfolioProvider: React.FC<{ children: React.ReactNode }> = ({ chi
     setIsSavingToCloud(true);
     deleteTestimonialFromCloud(id)
       .then(() => recordCloudSync())
-      .catch(e => console.warn('Cloud sync error:', e))
+      .catch(recordCloudError)
       .finally(() => setIsSavingToCloud(false));
   };
 
@@ -680,7 +685,7 @@ export const PortfolioProvider: React.FC<{ children: React.ReactNode }> = ({ chi
       await saveContactMessageToCloud(newMsg);
       recordCloudSync();
     } catch (err) {
-      console.warn('Contact message firestore write notice:', err);
+      recordCloudError(err);
     }
   };
 
@@ -692,7 +697,7 @@ export const PortfolioProvider: React.FC<{ children: React.ReactNode }> = ({ chi
     setMessages(updated);
     updateMessageInCloud(id, { read: newRead })
       .then(() => recordCloudSync())
-      .catch(e => console.warn('Cloud sync error:', e));
+      .catch(recordCloudError);
   };
 
   const replyToMessage = (id: string, replyText: string) => {
@@ -704,7 +709,7 @@ export const PortfolioProvider: React.FC<{ children: React.ReactNode }> = ({ chi
     setMessages(updated);
     updateMessageInCloud(id, { read: true, replies: newReplies })
       .then(() => recordCloudSync())
-      .catch(e => console.warn('Cloud sync error:', e));
+      .catch(recordCloudError);
   };
 
   const deleteMessage = (id: string) => {
@@ -712,7 +717,7 @@ export const PortfolioProvider: React.FC<{ children: React.ReactNode }> = ({ chi
     setMessages(updated);
     deleteMessageFromCloud(id)
       .then(() => recordCloudSync())
-      .catch(e => console.warn('Cloud sync error:', e));
+      .catch(recordCloudError);
   };
 
   const resetToDefaults = () => {
@@ -743,7 +748,7 @@ export const PortfolioProvider: React.FC<{ children: React.ReactNode }> = ({ chi
       heroTabs: initialHeroFeatureTabs
     })
       .then(() => recordCloudSync())
-      .catch(e => console.warn('Reset sync error:', e))
+      .catch(recordCloudError)
       .finally(() => setIsSavingToCloud(false));
   };
 

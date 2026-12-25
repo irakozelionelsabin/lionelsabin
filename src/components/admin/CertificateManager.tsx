@@ -44,6 +44,7 @@ export const CertificateManager: React.FC = () => {
   const [isBulkUploading, setIsBulkUploading] = useState(false);
   const [bulkUploadCount, setBulkUploadCount] = useState(0);
   const [saveToast, setSaveToast] = useState<string | null>(null);
+  const [uploadError, setUploadError] = useState<string | null>(null);
   
   const bulkFileInputRef = useRef<HTMLInputElement | null>(null);
   const singleFileInputRef = useRef<HTMLInputElement | null>(null);
@@ -94,6 +95,7 @@ export const CertificateManager: React.FC = () => {
   const handleImageUpload = async (e: React.ChangeEvent<HTMLInputElement>) => {
     const file = e.target.files?.[0];
     if (file) {
+      setUploadError(null);
       try {
         setIsProcessingImage(true);
         setSingleUploadProgress(5);
@@ -102,8 +104,10 @@ export const CertificateManager: React.FC = () => {
         showToast('Certificate uploaded permanently to cloud storage!');
       } catch (err) {
         console.error('Certificate cloud upload error:', err);
+        setUploadError(err instanceof Error ? err.message : 'Certificate upload failed.');
       } finally {
         setIsProcessingImage(false);
+        e.target.value = '';
       }
     }
   };
@@ -146,6 +150,7 @@ export const CertificateManager: React.FC = () => {
       showToast(`Successfully uploaded & saved ${added} certificate${added > 1 ? 's' : ''} to cloud!`);
     } catch (err) {
       console.error('Error during bulk certificate cloud upload:', err);
+      setUploadError(err instanceof Error ? err.message : 'Bulk certificate upload failed.');
     } finally {
       setIsBulkUploading(false);
       if (bulkFileInputRef.current) bulkFileInputRef.current.value = '';
@@ -219,6 +224,11 @@ export const CertificateManager: React.FC = () => {
         <div className="fixed bottom-6 right-6 z-50 px-4 py-2.5 rounded-xl bg-emerald-950/90 border border-emerald-400 text-emerald-200 text-xs font-mono font-bold flex items-center gap-2 shadow-[0_0_20px_rgba(16,185,129,0.5)] animate-in fade-in slide-in-from-bottom-2">
           <Check className="w-4 h-4 text-emerald-400" />
           <span>{saveToast}</span>
+        </div>
+      )}
+      {uploadError && (
+        <div role="alert" className="p-3 rounded-xl bg-rose-500/15 border border-rose-500/40 text-rose-200 text-xs font-mono">
+          {uploadError}
         </div>
       )}
 

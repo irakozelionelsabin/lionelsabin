@@ -9,15 +9,15 @@ import {
   doc, 
   setDoc, 
   deleteDoc, 
-  onSnapshot, 
+  getDocs,
   query, 
   orderBy, 
+  limit,
   serverTimestamp 
-} from 'firebase/firestore';
+} from 'firebase/firestore/lite';
 import { db, storage } from './config';
 import { handleFirestoreError, OperationType } from './errorHandler';
 import { optimizeImage } from '../utils/imageOptimizer';
-import { uploadFileToSupabase, deleteFileFromSupabase } from '../supabase/client';
 
 export interface PermanentUploadedImage {
   id: string;
@@ -27,9 +27,30 @@ export interface PermanentUploadedImage {
   storagePath: string;
   fileSize: number;
   mimeType: string;
-  storageEngine: 'supabase-storage' | 'firebase-storage' | 'firestore-cloud';
+  storageEngine: 'firebase-storage' | 'firestore-cloud';
   uploadedAt: any;
   createdAtIso: string;
+}
+
+const uploadSubscribers = new Set<(images: PermanentUploadedImage[]) => void>();
+
+async function fetchPermanentUploads(): Promise<PermanentUploadedImage[]> {
+  const q = query(collection(db, 'uploads'), orderBy('createdAtIso', 'desc'), limit(50));
+  const snapshot = await getDocs(q);
+  return snapshot.docs.map((docSnap) => ({
+    ...(docSnap.data() as PermanentUploadedImage),
+    id: docSnap.id
+  }));
+}
+
+async function notifyUploadSubscribers(): Promise<void> {
+  if (uploadSubscribers.size === 0) return;
+  try {
+    const items = await fetchPermanentUploads();
+    uploadSubscribers.forEach((cb) => cb(items));
+  } catch (error) {
+    console.warn('Could not refresh uploads collection:', error);
+  }
 }
 
 /**
@@ -47,7 +68,7 @@ export function generateUniqueFileName(originalName: string): string {
 }
 
 /**
- * Uploads an image permanently using Supabase Storage (primary) -> Firebase Cloud Storage -> Firestore Cloud Vault (fallback)
+ * Uploads an image permanently using Firebase Cloud Storage (primary) -> Firestore Cloud Vault (fallback)
  * and stores its permanent download URL + metadata in Firebase Firestore ('uploads' collection).
  */
 export async function uploadImagePermanently(
@@ -61,64 +82,67 @@ export async function uploadImagePermanently(
   if (onProgress) onProgress(5);
 
   let permanentDownloadURL = '';
-  let storageEngine: 'supabase-storage' | 'firebase-storage' | 'firestore-cloud' = 'supabase-storage';
+  let storageEngine: 'firebase-storage' | 'firestore-cloud' = 'firebase-storage';
 
-  // 1. Attempt direct upload to Supabase Storage ('portfolio-media' bucket)
-  const supabaseResult = await uploadFileToSupabase(file, uniqueFileName, 'uploads', onProgress);
-  if (supabaseResult?.publicUrl) {
-    permanentDownloadURL = supabaseResult.publicUrl;
-    storagePath = supabaseResult.storagePath;
-    storageEngine = 'supabase-storage';
-  } else {
-    // 2. Fallback to Firebase Cloud Storage bucket
-    storageEngine = 'firebase-storage';
-    try {
-      permanentDownloadURL = await new Promise<string>((resolve, reject) => {
-        const storageRef = ref(storage, storagePath);
-        const uploadTask = uploadBytesResumable(storageRef, file, {
-          contentType: file.type || 'image/jpeg',
-          customMetadata: {
-            originalName: file.name,
-            uploadedAt: new Date().toISOString()
-          }
-        });
-
-        // Safety timeout in case Storage bucket isn't provisioned or rules block unauthenticated writes
-        const safetyTimer = setTimeout(() => {
-          uploadTask.cancel();
-          reject(new Error('Storage bucket timeout - switching to Firestore Cloud vault'));
-        }, 5500);
-
-        uploadTask.on(
-          'state_changed',
-          (snapshot) => {
-            if (snapshot.totalBytes > 0) {
-              const percent = Math.round((snapshot.bytesTransferred / snapshot.totalBytes) * 85) + 10;
-              if (onProgress) onProgress(Math.min(95, percent));
-            }
-          },
-          (error) => {
-            clearTimeout(safetyTimer);
-            reject(error);
-          },
-          async () => {
-            clearTimeout(safetyTimer);
-            try {
-              const httpsUrl = await getDownloadURL(uploadTask.snapshot.ref);
-              resolve(httpsUrl);
-            } catch (urlErr) {
-              reject(urlErr);
-            }
-          }
-        );
+  // 1. Upload to Firebase Cloud Storage bucket
+  try {
+    permanentDownloadURL = await new Promise<string>((resolve, reject) => {
+      const storageRef = ref(storage, storagePath);
+      const uploadTask = uploadBytesResumable(storageRef, file, {
+        contentType: file.type || 'image/jpeg',
+        customMetadata: {
+          originalName: file.name,
+          uploadedAt: new Date().toISOString()
+        }
       });
-    } catch {
-      // 3. Seamless Production Fallback: Optimize and store permanently in Firestore Cloud Database
-      storageEngine = 'firestore-cloud';
-      if (onProgress) onProgress(45);
-      permanentDownloadURL = await optimizeImage(file, 1400, 1400, 0.85);
-      if (onProgress) onProgress(88);
+
+      // Safety timeout in case Storage bucket isn't provisioned or rules block unauthenticated writes
+      const safetyTimer = setTimeout(() => {
+        uploadTask.cancel();
+        reject(new Error('Storage bucket timeout - switching to Firestore Cloud vault'));
+      }, 5500);
+
+      uploadTask.on(
+        'state_changed',
+        (snapshot) => {
+          if (snapshot.totalBytes > 0) {
+            const percent = Math.round((snapshot.bytesTransferred / snapshot.totalBytes) * 85) + 10;
+            if (onProgress) onProgress(Math.min(95, percent));
+          }
+        },
+        (error) => {
+          clearTimeout(safetyTimer);
+          reject(error);
+        },
+        async () => {
+          clearTimeout(safetyTimer);
+          try {
+            const httpsUrl = await getDownloadURL(uploadTask.snapshot.ref);
+            resolve(httpsUrl);
+          } catch (urlErr) {
+            reject(urlErr);
+          }
+        }
+      );
+    });
+  } catch {
+    // 2. Seamless Production Fallback: Optimize and store permanently in Firestore Cloud Database
+    storageEngine = 'firestore-cloud';
+    storagePath = `firestore://uploads/${docId}`;
+    if (onProgress) onProgress(45);
+    permanentDownloadURL = await optimizeImage(file, 1400, 1400, 0.85);
+    if (permanentDownloadURL.length > 850000) {
+      permanentDownloadURL = await optimizeImage(permanentDownloadURL, 900, 900, 0.7);
     }
+    if (onProgress) onProgress(88);
+  }
+
+  if (!permanentDownloadURL) {
+    throw new Error('Could not process image for Firebase upload. Please try a different image file.');
+  }
+
+  if (storageEngine === 'firestore-cloud' && permanentDownloadURL.length > 900000) {
+    throw new Error('Image is still too large for Firestore document storage. Please choose a smaller image.');
   }
 
   const createdAtIso = new Date().toISOString();
@@ -135,11 +159,12 @@ export async function uploadImagePermanently(
     createdAtIso
   };
 
-  // 4. Save permanent metadata into Firebase Firestore 'uploads' collection
+  // 3. Save permanent metadata into Firebase Firestore 'uploads' collection
   const firestorePath = `uploads/${docId}`;
   try {
     await setDoc(doc(db, 'uploads', docId), metadataRecord);
     if (onProgress) onProgress(100);
+    void notifyUploadSubscribers();
   } catch (error) {
     handleFirestoreError(error, OperationType.WRITE, firestorePath);
   }
@@ -151,47 +176,53 @@ export async function uploadImagePermanently(
 }
 
 /**
- * Real-time listener for all permanently uploaded images in Firestore ('uploads' collection)
+ * Subscribes to permanently uploaded images stored in Firebase Firestore ('uploads' collection).
+ * Loads once on mount and refreshes immediately whenever an upload or delete completes.
  */
 export function subscribeToPermanentUploads(
   onUpdate: (images: PermanentUploadedImage[]) => void
 ): () => void {
-  const path = 'uploads';
-  const q = query(collection(db, 'uploads'), orderBy('createdAtIso', 'desc'));
+  let active = true;
+  const wrappedCallback = (images: PermanentUploadedImage[]) => {
+    if (active) onUpdate(images);
+  };
 
-  return onSnapshot(
-    q,
-    (snapshot) => {
-      const items: PermanentUploadedImage[] = snapshot.docs.map((docSnap) => ({
-        ...(docSnap.data() as PermanentUploadedImage),
-        id: docSnap.id
-      }));
-      onUpdate(items);
-    },
-    (error) => {
+  uploadSubscribers.add(wrappedCallback);
+
+  const load = async () => {
+    try {
+      const items = await fetchPermanentUploads();
+      wrappedCallback(items);
+    } catch (error) {
       try {
-        handleFirestoreError(error, OperationType.LIST, path);
+        handleFirestoreError(error, OperationType.LIST, 'uploads');
       } catch (e) {
-        console.warn('Could not subscribe to uploads collection:', e);
+        console.warn('Could not load uploads collection:', e);
       }
     }
-  );
+  };
+
+  void load();
+
+  return () => {
+    active = false;
+    uploadSubscribers.delete(wrappedCallback);
+  };
 }
 
 /**
- * Deletes an uploaded image from Firestore and Supabase/Firebase Storage
+ * Deletes an uploaded image from Firebase Firestore and Firebase Storage
  */
 export async function deletePermanentUpload(image: PermanentUploadedImage): Promise<void> {
   const path = `uploads/${image.id}`;
   try {
     await deleteDoc(doc(db, 'uploads', image.id));
+    void notifyUploadSubscribers();
   } catch (error) {
     handleFirestoreError(error, OperationType.DELETE, path);
   }
 
-  if (image.storageEngine === 'supabase-storage' && image.storagePath) {
-    await deleteFileFromSupabase(image.storagePath, image.id);
-  } else if (image.storageEngine === 'firebase-storage' && image.storagePath) {
+  if (image.storageEngine === 'firebase-storage' && image.storagePath) {
     try {
       const fileRef = ref(storage, image.storagePath);
       await deleteObject(fileRef);

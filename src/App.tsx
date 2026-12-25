@@ -29,13 +29,13 @@ function PortfolioAppContent() {
       {/* Spectacular Dynamic Logo Loading Preloader & Video Readiness Gate */}
       <LogoPreloader />
 
-      {/* Main Website Wrapper: Perfectly Hidden until 100% Prepared, then Butter-Smooth Fade In */}
+      {/* Main Website Wrapper: Renders underneath without layout shift, reveals smoothly when ready */}
       <div 
         id="lionel-sabin-main-app"
-        className={`relative min-h-screen bg-transparent text-slate-100 selection:bg-cyan-400 selection:text-black transition-all duration-700 ease-out ${
+        className={`relative min-h-screen bg-transparent text-slate-100 selection:bg-cyan-400 selection:text-black transition-opacity duration-500 ease-out ${
           isSiteReady 
-            ? 'opacity-100 pointer-events-auto scale-100' 
-            : 'opacity-0 pointer-events-none scale-[0.99] overflow-hidden'
+            ? 'opacity-100 pointer-events-auto' 
+            : 'opacity-0 pointer-events-none'
         }`}
       >
         {/* Persistent Vivid Hard-Light Liquid 3D Background */}

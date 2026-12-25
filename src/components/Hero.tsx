@@ -345,7 +345,7 @@ export const Hero: React.FC = () => {
                     { name: 'JavaScript & React', pct: 90 },
                     { name: 'HTML & CSS', pct: 95 },
                     { name: 'PHP & MySQL', pct: 88 },
-                    { name: 'Node.js & Supabase', pct: 85 },
+                    { name: 'Node.js & Firebase', pct: 85 },
                     { name: 'AI & Data Analysis', pct: 88 },
                   ].map((s) => (
                     <div key={s.name} className="flex items-center justify-between text-xs font-mono gap-2">
@@ -495,7 +495,7 @@ export const Hero: React.FC = () => {
                       { name: 'JavaScript & React', pct: 90 },
                       { name: 'HTML & CSS', pct: 95 },
                       { name: 'PHP & MySQL', pct: 88 },
-                      { name: 'Node.js & Supabase', pct: 85 },
+                      { name: 'Node.js & Firebase', pct: 85 },
                       { name: 'AI & Data Analysis', pct: 88 },
                     ].map((s) => (
                       <div key={s.name} className="flex items-center justify-between text-xs font-mono gap-3">

@@ -142,7 +142,7 @@
         "storagePath": { "type": "string", "maxLength": 400 },
         "fileSize": { "type": "number" },
         "mimeType": { "type": "string", "maxLength": 100 },
-        "storageEngine": { "type": "string", "maxLength": 50 },
+        "storageEngine": { "type": "string", "enum": ["firebase-storage", "firestore-cloud"], "maxLength": 50 },
         "createdAtIso": { "type": "string", "maxLength": 100 }
       },
       "required": ["fileName", "downloadURL"]

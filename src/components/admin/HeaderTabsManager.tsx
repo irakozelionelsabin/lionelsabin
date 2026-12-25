@@ -24,6 +24,7 @@ export const HeaderTabsManager: React.FC = () => {
   const { headerTabs, updateHeaderTab, resetHeaderTabs } = usePortfolio();
   const [savedTabId, setSavedTabId] = useState<string | null>(null);
   const [processingTabId, setProcessingTabId] = useState<string | null>(null);
+  const [uploadError, setUploadError] = useState<string | null>(null);
 
   const tabIcons: Record<string, React.ComponentType<{ className?: string }>> = {
     home: Home,
@@ -40,6 +41,7 @@ export const HeaderTabsManager: React.FC = () => {
   const handleImageUpload = async (id: string, e: React.ChangeEvent<HTMLInputElement>) => {
     const file = e.target.files?.[0];
     if (file) {
+      setUploadError(null);
       try {
         setProcessingTabId(id);
         const uploaded = await uploadImagePermanently(file);
@@ -47,8 +49,10 @@ export const HeaderTabsManager: React.FC = () => {
         triggerSaveBadge(id);
       } catch (err) {
         console.error('Error uploading header tab image permanently:', err);
+        setUploadError(err instanceof Error ? err.message : 'Tab image upload failed.');
       } finally {
         setProcessingTabId(null);
+        e.target.value = '';
       }
     }
   };
@@ -106,10 +110,10 @@ export const HeaderTabsManager: React.FC = () => {
             <span>HEADER NAVIGATION PORTALS</span>
           </div>
           <h2 className="text-2xl sm:text-3xl font-heading font-bold text-white tracking-tight">
-            Customize 4 Header Navigation Tabs
+            Customize Header &amp; Vertical Icon Bar
           </h2>
           <p className="text-slate-300 text-xs sm:text-sm mt-1 max-w-2xl leading-relaxed">
-            Upload custom background images, adjust visible cropping, change titles, or keep the original shiny mirror default look.
+            Upload custom pictures, choose Background or Mini Icon mode, adjust visible cropping, or change titles for both the top navbar and the floating vertical icon bar.
           </p>
         </div>
 
@@ -122,6 +126,13 @@ export const HeaderTabsManager: React.FC = () => {
           <span>Reset All to Defaults</span>
         </button>
       </div>
+
+      {/* Error Banner */}
+      {uploadError && (
+        <div role="alert" className="p-3 rounded-xl bg-rose-500/15 border border-rose-500/40 text-rose-200 text-xs font-mono">
+          {uploadError}
+        </div>
+      )}
 
       {/* Live Navbar Preview Bar */}
       <div className="p-6 rounded-3xl bg-black/40 border border-cyan-500/20 space-y-3">

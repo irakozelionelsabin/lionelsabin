@@ -1,7 +1,8 @@
 import React, { useState, useRef } from 'react';
 import { usePortfolio } from '../../context/PortfolioContext';
 import { fireConfetti } from '../../utils/confetti';
-import { uploadFileToSupabase } from '../../supabase/client';
+import { ref, uploadBytesResumable, getDownloadURL } from 'firebase/storage';
+import { storage } from '../../firebase/config';
 import { generateUniqueFileName } from '../../firebase/cloudImageUpload';
 import {
   Video,
@@ -71,12 +72,43 @@ export const IntroVideoManager: React.FC = () => {
       setIsUploading(true);
 
       try {
-        // 1. Try uploading directly to Supabase Storage for fast CDN streaming URL
+        // 1. Try uploading directly to Firebase Cloud Storage for fast streaming URL
         const uniqueName = generateUniqueFileName(file.name);
-        const supabaseVideo = await uploadFileToSupabase(file, uniqueName, 'videos');
+        let firebaseVideoUrl = '';
+        try {
+          firebaseVideoUrl = await new Promise<string>((resolve, reject) => {
+            const storageRef = ref(storage, `videos/${uniqueName}`);
+            const uploadTask = uploadBytesResumable(storageRef, file, {
+              contentType: file.type || 'video/mp4'
+            });
+            const safetyTimer = setTimeout(() => {
+              uploadTask.cancel();
+              reject(new Error('Storage upload timeout'));
+            }, 8000);
 
-        if (supabaseVideo?.publicUrl) {
-          await setIntroVideoData(supabaseVideo.publicUrl);
+            uploadTask.on(
+              'state_changed',
+              undefined,
+              (error) => {
+                clearTimeout(safetyTimer);
+                reject(error);
+              },
+              async () => {
+                clearTimeout(safetyTimer);
+                try {
+                  resolve(await getDownloadURL(uploadTask.snapshot.ref));
+                } catch (err) {
+                  reject(err);
+                }
+              }
+            );
+          });
+        } catch {
+          firebaseVideoUrl = '';
+        }
+
+        if (firebaseVideoUrl) {
+          await setIntroVideoData(firebaseVideoUrl);
           updateSettings({
             introVideoTitle: file.name,
             introVideoEnabled: true
@@ -89,20 +121,32 @@ export const IntroVideoManager: React.FC = () => {
         }
 
         // 2. Fallback: Read as DataURL & persist via chunked Firestore storage
+        if (file.size > 35 * 1024 * 1024) {
+          setUploadError('Video is larger than 35MB. Please compress it or paste a direct video URL.');
+          setIsUploading(false);
+          return;
+        }
         const reader = new FileReader();
         reader.onload = async (event) => {
-          const result = event.target?.result as string;
-          if (result) {
-            await setIntroVideoData(result);
-            updateSettings({
-              introVideoTitle: file.name,
-              introVideoEnabled: true
-            });
-            setSaveSuccess(true);
-            fireConfetti({ particleCount: 60, spread: 70, origin: { y: 0.5 } });
-            setTimeout(() => setSaveSuccess(false), 3000);
+          try {
+            const result = event.target?.result as string;
+            if (result) {
+              await setIntroVideoData(result);
+              updateSettings({
+                introVideoTitle: file.name,
+                introVideoEnabled: true
+              });
+              setSaveSuccess(true);
+              fireConfetti({ particleCount: 60, spread: 70, origin: { y: 0.5 } });
+              setTimeout(() => setSaveSuccess(false), 3000);
+            }
+          } catch (saveErr: any) {
+            console.error('Error saving intro video to Firestore:', saveErr);
+            setUploadError(saveErr?.message || 'Failed to save video to Firebase. Try a smaller video or URL.');
+          } finally {
+            setIsUploading(false);
+            e.target.value = '';
           }
-          setIsUploading(false);
         };
         reader.onerror = () => {
           setUploadError('Failed to read video file. Please try a different video format.');
@@ -118,7 +162,7 @@ export const IntroVideoManager: React.FC = () => {
   };
 
   const handleRemoveVideo = async () => {
-    if (confirm('Are you sure you want to remove this starting intro video? The site will display the 3D celestial planet preloader.')) {
+    if (confirm('Are you sure you want to remove this starting intro video? The site will display the Digital Cyber Portal preloader.')) {
       await setIntroVideoData(null);
       setSaveSuccess(true);
       setTimeout(() => setSaveSuccess(false), 2000);

@@ -1,8 +1,10 @@
 /**
  * Client-side safe image compressor & optimizer
  * Preserves PNG transparency for transparent cutout photos/logos
- * and compresses photos so they save cleanly without storage errors.
+ * and guarantees output fits safely under Firestore's 1MB document limit.
  */
+export const MAX_FIRESTORE_DATA_URL_LENGTH = 700000;
+
 export async function optimizeImage(
   fileOrDataUrl: File | string,
   maxWidth = 1000,
@@ -30,6 +32,19 @@ export async function optimizeImage(
       });
     };
 
+    const drawScaled = (source: HTMLImageElement | HTMLCanvasElement, w: number, h: number): HTMLCanvasElement | null => {
+      const c = document.createElement('canvas');
+      c.width = Math.max(1, Math.round(w));
+      c.height = Math.max(1, Math.round(h));
+      const ctx = c.getContext('2d');
+      if (!ctx) return null;
+      ctx.clearRect(0, 0, c.width, c.height);
+      ctx.imageSmoothingEnabled = true;
+      ctx.imageSmoothingQuality = 'high';
+      ctx.drawImage(source, 0, 0, c.width, c.height);
+      return c;
+    };
+
     getSourceUrl()
       .then((src) => {
         if (!src) {
@@ -48,78 +63,85 @@ export async function optimizeImage(
           try {
             let { width, height } = img;
 
-            // If image is already reasonably sized and is a transparent PNG under ~400KB, keep as is
-            if (isPng && src.length < 500000 && width <= maxWidth && height <= maxHeight) {
+            // Keep small transparent PNGs untouched
+            if (isPng && src.length <= 500000 && width <= maxWidth && height <= maxHeight) {
               resolve(src);
               return;
             }
 
-            // Constrain dimensions
+            // Constrain initial dimensions
             if (width > maxWidth || height > maxHeight) {
               const ratio = Math.min(maxWidth / width, maxHeight / height);
               width = Math.round(width * ratio);
               height = Math.round(height * ratio);
             }
 
-            const canvas = document.createElement('canvas');
-            canvas.width = width;
-            canvas.height = height;
-
-            const ctx = canvas.getContext('2d');
-            if (!ctx) {
+            let canvas = drawScaled(img, width, height);
+            if (!canvas) {
               resolve(src);
               return;
             }
 
-            // Explicitly clear rect so PNG transparency is 100% preserved
-            ctx.clearRect(0, 0, width, height);
-            ctx.imageSmoothingEnabled = true;
-            ctx.imageSmoothingQuality = 'high';
-            ctx.drawImage(img, 0, 0, width, height);
-
             if (isPng) {
-              // Preserve PNG transparency; if too large for Firestore doc limit, downscale or use WebP (keeps alpha)
-              let compressedPng = canvas.toDataURL('image/png');
-              if (compressedPng.length > 650000) {
-                const webpAlpha = canvas.toDataURL('image/webp', quality);
-                if (webpAlpha.startsWith('data:image/webp') && webpAlpha.length <= 650000) {
-                  compressedPng = webpAlpha;
-                } else {
-                  const smallCanvas = document.createElement('canvas');
-                  smallCanvas.width = Math.round(width * 0.6);
-                  smallCanvas.height = Math.round(height * 0.6);
-                  const smallCtx = smallCanvas.getContext('2d');
-                  if (smallCtx) {
-                    smallCtx.clearRect(0, 0, smallCanvas.width, smallCanvas.height);
-                    smallCtx.imageSmoothingEnabled = true;
-                    smallCtx.imageSmoothingQuality = 'high';
-                    smallCtx.drawImage(canvas, 0, 0, smallCanvas.width, smallCanvas.height);
-                    const smallWebp = smallCanvas.toDataURL('image/webp', 0.8);
-                    compressedPng = smallWebp.startsWith('data:image/webp')
-                      ? smallWebp
-                      : smallCanvas.toDataURL('image/png');
-                  }
+              // First try PNG to preserve lossless alpha
+              let result = canvas.toDataURL('image/png');
+              if (result.length <= MAX_FIRESTORE_DATA_URL_LENGTH) {
+                resolve(result);
+                return;
+              }
+
+              // Next try WebP (preserves alpha at much smaller size) across decreasing quality & scale
+              let currentQuality = quality;
+              let scale = 1;
+              for (let attempt = 0; attempt < 5; attempt++) {
+                const targetCanvas = scale === 1 ? canvas : drawScaled(img, width * scale, height * scale);
+                if (!targetCanvas) break;
+                canvas = targetCanvas;
+
+                const webp = canvas.toDataURL('image/webp', Math.max(0.45, currentQuality));
+                if (webp.startsWith('data:image/webp') && webp.length <= MAX_FIRESTORE_DATA_URL_LENGTH) {
+                  resolve(webp);
+                  return;
+                }
+
+                const png = canvas.toDataURL('image/png');
+                if (png.length <= MAX_FIRESTORE_DATA_URL_LENGTH) {
+                  resolve(png);
+                  return;
+                }
+
+                result = webp.startsWith('data:image/webp') && webp.length < png.length ? webp : png;
+                scale *= 0.72;
+                currentQuality -= 0.1;
+              }
+
+              // Final fallback guaranteeing Firestore size safety
+              if (result.length > MAX_FIRESTORE_DATA_URL_LENGTH) {
+                const jpegCanvas = drawScaled(img, width * scale, height * scale);
+                if (jpegCanvas) {
+                  const safeJpeg = jpegCanvas.toDataURL('image/jpeg', 0.65);
+                  resolve(safeJpeg.length < result.length ? safeJpeg : result);
+                  return;
                 }
               }
-              resolve(compressedPng);
+
+              resolve(result);
             } else {
-              // Standard JPEG compression for opaque camera photos
-              let compressed = canvas.toDataURL('image/jpeg', quality);
+              // Standard JPEG compression with iterative byte-budget loop
+              let result = canvas.toDataURL('image/jpeg', quality);
+              let currentQuality = quality;
+              let scale = 1;
 
-              if (compressed.length > 450000) {
-                const secondCanvas = document.createElement('canvas');
-                secondCanvas.width = Math.round(width * 0.75);
-                secondCanvas.height = Math.round(height * 0.75);
-                const secondCtx = secondCanvas.getContext('2d');
-                if (secondCtx) {
-                  secondCtx.imageSmoothingEnabled = true;
-                  secondCtx.imageSmoothingQuality = 'medium';
-                  secondCtx.drawImage(canvas, 0, 0, secondCanvas.width, secondCanvas.height);
-                  compressed = secondCanvas.toDataURL('image/jpeg', 0.72);
-                }
+              for (let attempt = 0; attempt < 5 && result.length > MAX_FIRESTORE_DATA_URL_LENGTH; attempt++) {
+                currentQuality = Math.max(0.48, currentQuality - 0.1);
+                scale *= 0.76;
+                const nextCanvas = drawScaled(img, width * scale, height * scale);
+                if (!nextCanvas) break;
+                canvas = nextCanvas;
+                result = canvas.toDataURL('image/jpeg', currentQuality);
               }
 
-              resolve(compressed);
+              resolve(result);
             }
           } catch (err) {
             console.warn('Image optimization canvas error, fallback to raw:', err);

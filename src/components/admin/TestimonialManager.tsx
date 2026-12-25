@@ -1,5 +1,6 @@
 import React, { useState } from 'react';
 import { usePortfolio } from '../../context/PortfolioContext';
+import { uploadImagePermanently } from '../../firebase/cloudImageUpload';
 import { 
   Quote, 
   PlusCircle, 
@@ -8,7 +9,9 @@ import {
   Star, 
   X, 
   Upload, 
-  UserCircle2 
+  UserCircle2,
+  Loader2,
+  AlertCircle
 } from 'lucide-react';
 import { Testimonial } from '../../types';
 
@@ -25,6 +28,8 @@ export const TestimonialManager: React.FC = () => {
   const [profilePhoto, setProfilePhoto] = useState('');
   const [rating, setRating] = useState(5);
   const [featured, setFeatured] = useState(false);
+  const [isUploadingPhoto, setIsUploadingPhoto] = useState(false);
+  const [uploadError, setUploadError] = useState<string | null>(null);
 
   const resetForm = () => {
     setName('');
@@ -35,6 +40,8 @@ export const TestimonialManager: React.FC = () => {
     setRating(5);
     setFeatured(false);
     setEditingTestimonial(null);
+    setIsUploadingPhoto(false);
+    setUploadError(null);
   };
 
   const handleOpenAdd = () => {
@@ -54,14 +61,20 @@ export const TestimonialManager: React.FC = () => {
     setModalOpen(true);
   };
 
-  const handleImageUpload = (e: React.ChangeEvent<HTMLInputElement>) => {
+  const handleImageUpload = async (e: React.ChangeEvent<HTMLInputElement>) => {
     const file = e.target.files?.[0];
-    if (file) {
-      const reader = new FileReader();
-      reader.onloadend = () => {
-        setProfilePhoto(reader.result as string);
-      };
-      reader.readAsDataURL(file);
+    if (!file) return;
+    setUploadError(null);
+    try {
+      setIsUploadingPhoto(true);
+      const uploaded = await uploadImagePermanently(file);
+      setProfilePhoto(uploaded.downloadURL);
+    } catch (err) {
+      console.error('Testimonial photo upload error:', err);
+      setUploadError(err instanceof Error ? err.message : 'Failed to upload photo to Firebase.');
+    } finally {
+      setIsUploadingPhoto(false);
+      e.target.value = '';
     }
   };
 
@@ -100,6 +113,12 @@ export const TestimonialManager: React.FC = () => {
           <p className="text-xs sm:text-sm text-slate-400 font-mono mt-1">
             Add real feedback, ratings, and endorsements from clients, teachers, and teammates.
           </p>
+          {uploadError && (
+            <div role="alert" className="mt-2 inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-rose-500/15 border border-rose-500/40 text-rose-300 text-xs font-mono">
+              <AlertCircle className="w-3.5 h-3.5 shrink-0" />
+              <span>{uploadError}</span>
+            </div>
+          )}
         </div>
 
         <button
@@ -308,14 +327,26 @@ export const TestimonialManager: React.FC = () => {
                     id="testimonial-photo-upload"
                     accept="image/*"
                     onChange={handleImageUpload}
+                    disabled={isUploadingPhoto}
                     className="hidden"
                   />
                   <label
                     htmlFor="testimonial-photo-upload"
-                    className="px-3 py-2 rounded-xl bg-slate-800 hover:bg-slate-700 text-xs font-bold text-purple-300 border border-purple-500/30 cursor-pointer flex items-center gap-1.5 shrink-0"
+                    className={`px-3 py-2 rounded-xl bg-slate-800 hover:bg-slate-700 text-xs font-bold text-purple-300 border border-purple-500/30 cursor-pointer flex items-center gap-1.5 shrink-0 ${
+                      isUploadingPhoto ? 'opacity-60 pointer-events-none' : ''
+                    }`}
                   >
-                    <Upload className="w-3.5 h-3.5" />
-                    <span>Upload</span>
+                    {isUploadingPhoto ? (
+                      <>
+                        <Loader2 className="w-3.5 h-3.5 animate-spin" />
+                        <span>Uploading...</span>
+                      </>
+                    ) : (
+                      <>
+                        <Upload className="w-3.5 h-3.5" />
+                        <span>Upload</span>
+                      </>
+                    )}
                   </label>
                 </div>
               </div>

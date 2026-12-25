@@ -41,7 +41,7 @@ export const initialServices: ServiceItem[] = [
   {
     id: "serv-2",
     title: "Backend Architecture",
-    description: "Efficient PHP, Node.js, and Supabase services with secure databases.",
+    description: "Efficient PHP, Node.js, and Firebase services with secure Firestore databases.",
     iconName: "Server"
   },
   {
@@ -97,7 +97,7 @@ export const initialSkills: SkillItem[] = [
   // Backend
   { name: "PHP", category: "Backend", level: "Advanced", icon: "Server", color: "#777BB4" },
   { name: "Node.js", category: "Backend", level: "Proficient", icon: "Cpu", color: "#339933" },
-  { name: "Supabase", category: "Backend", level: "Proficient", icon: "Zap", color: "#3ECF8E" },
+  { name: "Firebase", category: "Backend", level: "Proficient", icon: "Zap", color: "#FFCA28" },
   { name: "Database & APIs", category: "Backend", level: "Advanced", icon: "Database", color: "#4479A1" },
   // Others
   { name: "GitHub", category: "Others", level: "Advanced", icon: "Github", color: "#FFFFFF" },

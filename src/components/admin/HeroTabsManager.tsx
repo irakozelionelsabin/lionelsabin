@@ -50,6 +50,7 @@ export const HeroTabsManager: React.FC = () => {
   const [selectedTabId, setSelectedTabId] = useState<string>(heroTabs[0]?.id || 'ai-ml');
   const [isUploading, setIsUploading] = useState<boolean>(false);
   const [saveSuccess, setSaveSuccess] = useState<boolean>(false);
+  const [uploadError, setUploadError] = useState<string | null>(null);
   const fileInputRef = useRef<HTMLInputElement | null>(null);
 
   const selectedTab = heroTabs.find(t => t.id === selectedTabId) || heroTabs[0];
@@ -57,6 +58,7 @@ export const HeroTabsManager: React.FC = () => {
   const handleImageUpload = async (e: React.ChangeEvent<HTMLInputElement>) => {
     const file = e.target.files?.[0];
     if (file && selectedTab) {
+      setUploadError(null);
       try {
         setIsUploading(true);
         const uploaded = await uploadImagePermanently(file);
@@ -69,8 +71,10 @@ export const HeroTabsManager: React.FC = () => {
         setTimeout(() => setSaveSuccess(false), 3000);
       } catch (err) {
         console.error('Error uploading hero tab image permanently:', err);
+        setUploadError(err instanceof Error ? err.message : 'Hero tab image upload failed.');
       } finally {
         setIsUploading(false);
+        e.target.value = '';
       }
     }
   };
@@ -87,6 +91,11 @@ export const HeroTabsManager: React.FC = () => {
 
   return (
     <div className="space-y-6" id="hero-tabs-manager">
+      {uploadError && (
+        <div role="alert" className="p-3 rounded-xl bg-rose-500/15 border border-rose-500/40 text-rose-200 text-xs font-mono">
+          {uploadError}
+        </div>
+      )}
       {/* Top Header Card */}
       <div className="p-5 sm:p-6 rounded-2xl mirror-glass-card shadow-[0_10px_35px_rgba(0,10,35,0.7)] flex flex-col md:flex-row md:items-center justify-between gap-4">
         <div>

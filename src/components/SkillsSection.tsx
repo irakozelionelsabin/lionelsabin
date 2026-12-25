@@ -125,17 +125,17 @@ export const SkillsSection: React.FC = () => {
       drawingType: 'nodejs'
     },
     {
-      id: 'skill-supabase',
-      name: 'Supabase',
+      id: 'skill-firebase',
+      name: 'Firebase',
       category: 'Backend',
-      proficiency: 86,
+      proficiency: 88,
       level: 'Proficient',
-      tagline: 'PostgreSQL DB & Realtime Auth',
+      tagline: 'Firestore DB & Cloud Storage',
       icon: Zap,
-      accentColor: '#3ECF8E',
+      accentColor: '#FFCA28',
       glowColor: 'pink',
-      tags: ['Cloud Postgres', 'Realtime Sync', 'RLS Security', 'BaaS Auth'],
-      drawingType: 'supabase'
+      tags: ['Cloud Firestore', 'Cloud Storage', 'Security Rules', 'Realtime Sync'],
+      drawingType: 'firebase'
     },
     {
       id: 'skill-database',
@@ -284,13 +284,13 @@ export const SkillsSection: React.FC = () => {
           </svg>
         );
 
-      case 'supabase':
+      case 'firebase':
         return (
           <svg className="w-full h-11" viewBox="0 0 160 44" fill="none" xmlns="http://www.w3.org/2000/svg">
-            <rect x="2" y="2" width="156" height="40" rx="6" fill="#041a12" stroke="#3ECF8E" strokeWidth="1" strokeOpacity="0.8" />
-            <path d="M 28 8 L 18 24 L 28 24 L 22 36 L 38 18 L 28 18 Z" fill="#3ECF8E" />
-            <text x="46" y="19" fill="#3ECF8E" fontSize="8.5" fontFamily="monospace" fontWeight="bold">supabase.from()</text>
-            <text x="46" y="31" fill="#6EE7B7" fontSize="7" fontFamily="monospace">Postgres + Realtime RLS</text>
+            <rect x="2" y="2" width="156" height="40" rx="6" fill="#1a1204" stroke="#FFCA28" strokeWidth="1" strokeOpacity="0.8" />
+            <path d="M 28 8 L 18 24 L 28 24 L 22 36 L 38 18 L 28 18 Z" fill="#FFCA28" />
+            <text x="46" y="19" fill="#FFCA28" fontSize="8.5" fontFamily="monospace" fontWeight="bold">getDoc(doc(db))</text>
+            <text x="46" y="31" fill="#FDE68A" fontSize="7" fontFamily="monospace">Firestore + Storage</text>
           </svg>
         );
 
